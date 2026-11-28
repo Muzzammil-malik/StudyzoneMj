@@ -23,6 +23,7 @@ import { SubjectListSkeleton } from '../components/ui/Skeletons';
 import { ErrorState } from '../components/ui/ErrorState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { CategoryResourcesView } from '../components/home/CategoryResourcesView';
+import { SupportSection } from '../components/home/SupportSection';
 import { useScrollReveal } from '../hooks/useScrollReveal';
 
 interface OutletContextType {
@@ -352,6 +353,7 @@ export const HomePage: React.FC = () => {
         </section>
       )}
 
+      <SupportSection />
     </div>
   );
 };

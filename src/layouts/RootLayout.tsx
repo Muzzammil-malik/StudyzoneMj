@@ -15,8 +15,16 @@ export const RootLayout: React.FC = () => {
   const isPdfViewerPage = location.pathname.startsWith('/resource/');
 
   useEffect(() => {
+    if (location.hash === '#support-studyzone') {
+      document.getElementById('support-studyzone')?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'start',
+      });
+      return;
+    }
+
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [location.key]);
+  }, [location.hash, location.key]);
 
   const {
     query,
