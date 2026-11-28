@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Search, Bookmark, MessageSquare, Heart } from 'lucide-react';
+import { Search, Bookmark, MessageSquare, HandHeart } from 'lucide-react';
 import logo from '@/src/assets/SZ.png';
 import { useBookmarks } from '../../hooks/useBookmarks';
 import { FeedbackModal } from './FeedbackModal';
@@ -88,7 +88,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
               title="Support StudyZone"
               className="group relative inline-flex items-center justify-center rounded-lg p-2 text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-600"
             >
-              <Heart className="h-4 w-4" aria-hidden="true" />
+              <HandHeart className="h-4 w-4" aria-hidden="true" />
               <span
                 role="tooltip"
                 className="pointer-events-none absolute right-0 top-full z-50 mt-2 whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-white opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
