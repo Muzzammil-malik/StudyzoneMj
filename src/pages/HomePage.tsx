@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useOutletContext, Link } from 'react-router-dom';
 import {
   Search,
@@ -12,7 +12,7 @@ import {
   FileCode2,
   ListTree,
   Archive,
-  GraduationCap,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useSubjects } from '../hooks/useSubjects';
 import { useRecents } from '../hooks/useRecents';
@@ -39,10 +39,40 @@ export const HomePage: React.FC = () => {
 
   const [selectedCategory, setSelectedCategory] = useState<string>('All Resources');
   const [selectedSemester, setSelectedSemester] = useState<string>('All Semesters');
+  const [isCategoryFilterOpen, setIsCategoryFilterOpen] = useState(false);
+  const categoryFilterRef = useRef<HTMLDivElement>(null);
+  const categoryFilterButtonRef = useRef<HTMLButtonElement>(null);
   const heroRevealRef = useScrollReveal<HTMLElement>();
   const categoryRevealRef = useScrollReveal<HTMLElement>();
   const subjectCardsRevealRef = useScrollReveal<HTMLDivElement>();
   const recentRevealRef = useScrollReveal<HTMLElement>();
+
+  useEffect(() => {
+    if (!isCategoryFilterOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        categoryFilterRef.current &&
+        !categoryFilterRef.current.contains(event.target)
+      ) {
+        setIsCategoryFilterOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsCategoryFilterOpen(false);
+        categoryFilterButtonRef.current?.focus();
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isCategoryFilterOpen]);
 
   // Map icon strings to Lucide components
   const getCategoryIcon = (name?: string, iconName?: string) => {
@@ -93,27 +123,6 @@ export const HomePage: React.FC = () => {
   const getCategorySearchQuery = (categoryName: string): string => {
     if (categoryName === 'All Resources') return '';
     return categoryName;
-  };
-
-  const getCategoryOrderClass = (categoryName: string): string => {
-    switch (categoryName) {
-      case 'Lab Manuals':
-        return 'order-8 sm:order-5';
-      case 'Lab Records':
-        return 'order-5 sm:order-6';
-      case 'Assignments':
-        return 'order-6 sm:order-7';
-      case 'Syllabus':
-        return 'order-7 sm:order-8';
-      case 'Notes':
-        return 'order-2 sm:order-2';
-      case 'PYQs (Previous Years)':
-        return 'order-3 sm:order-3';
-      case 'Question Banks':
-        return 'order-4 sm:order-4';
-      default:
-        return 'order-1 sm:order-1';
-    }
   };
 
   const selectedCategoryObj = categories.find((c) => c.name === selectedCategory);
@@ -175,81 +184,117 @@ export const HomePage: React.FC = () => {
         </div>
 
         {/* ============================================================ */}
-        {/* RESOURCE CATEGORY PILLS (DYNAMICALLY ADAPTING TO CMS) */}
-        {/* ============================================================ */}
-        <div className="pt-3 space-y-2.5 max-w-3xl mx-auto">
-          <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
-            {allCategoryPills.map((cat) => {
-              const isSelected = selectedCategory === cat.name;
-              const IconComponent = getCategoryIcon(cat.name, cat.iconName);
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => handleCategoryClick(cat.name)}
-                  className={`${getCategoryOrderClass(cat.name)} inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-xs font-medium border transition-all cursor-pointer select-none shadow-2xs ${
-                    isSelected
-                      ? 'bg-[#0F172A] text-white border-[#0F172A] shadow-xs'
-                      : 'bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 border-slate-200/90 hover:border-slate-300'
-                  }`}
-                >
-                  <IconComponent
-                    className={`w-3.5 h-3.5 ${
-                      isSelected ? 'text-white' : 'text-slate-500'
-                    }`}
-                  />
-                  <span>{cat.name}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* ============================================================ */}
         {/* SEMESTER FILTER PILL SEGMENTED CONTROL */}
         {/* ============================================================ */}
         <div className="pt-3 flex justify-center">
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-200/90 rounded-full border border-slate-300/80 max-w-full overflow-x-auto no-scrollbar shadow-2xs">
-            {semesterOptions.slice(0, 5).map((sem) => {
-              const isSelected = selectedSemester === sem;
-              return (
-                <button
-                  key={sem}
-                  type="button"
-                  onClick={() => setSelectedSemester(sem)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
-                    isSelected
-                      ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {sem}
-                </button>
-              );
-            })}
+          <div className="flex max-w-full items-center justify-center gap-2 sm:gap-3">
+            <div className="inline-flex min-w-0 max-w-[calc(100vw-6rem)] items-center gap-1 overflow-x-auto rounded-full border border-slate-300/80 bg-slate-200/90 p-1 shadow-2xs no-scrollbar sm:max-w-full">
+              {semesterOptions.slice(0, 5).map((sem) => {
+                const isSelected = selectedSemester === sem;
+                return (
+                  <button
+                    key={sem}
+                    type="button"
+                    onClick={() => setSelectedSemester(sem)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
+                      isSelected
+                        ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {sem}
+                  </button>
+                );
+              })}
 
-            {/* Extended semesters dropdown/selector if more than 5 */}
-            {semesterOptions.length > 5 && (
-              <div className="hidden md:inline-flex items-center gap-1">
-                {semesterOptions.slice(5).map((sem) => {
-                  const isSelected = selectedSemester === sem;
-                  return (
-                    <button
-                      key={sem}
-                      type="button"
-                      onClick={() => setSelectedSemester(sem)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
-                        isSelected
-                          ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {sem}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+              {semesterOptions.length > 5 && (
+                <div className="hidden md:inline-flex items-center gap-1">
+                  {semesterOptions.slice(5).map((sem) => {
+                    const isSelected = selectedSemester === sem;
+                    return (
+                      <button
+                        key={sem}
+                        type="button"
+                        onClick={() => setSelectedSemester(sem)}
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
+                          isSelected
+                            ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {sem}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div ref={categoryFilterRef} className="relative shrink-0">
+              <button
+                ref={categoryFilterButtonRef}
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={isCategoryFilterOpen}
+                aria-controls="resource-type-filter"
+                onClick={() => setIsCategoryFilterOpen((isOpen) => !isOpen)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-2xs transition-colors ${
+                  selectedCategory !== 'All Resources'
+                    ? 'border-blue-200 bg-blue-50 text-blue-700'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Filter</span>
+                {selectedCategory !== 'All Resources' && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden="true" />
+                )}
+              </button>
+
+              {isCategoryFilterOpen && (
+                <div
+                  id="resource-type-filter"
+                  role="dialog"
+                  aria-label="Filter by resource type"
+                  className="absolute right-0 top-full z-40 mt-2 w-[min(20rem,calc(100vw-2rem))] origin-top-right rounded-xl border border-slate-200 bg-white p-3.5 text-left shadow-lg transition duration-150"
+                >
+                  <h2 className="mb-3 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Filter by resource type
+                  </h2>
+                  <div className="grid grid-cols-2 gap-2">
+                    {allCategoryPills.map((cat) => {
+                      const isSelected = selectedCategory === cat.name;
+                      const IconComponent = getCategoryIcon(cat.name, cat.iconName);
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            handleCategoryClick(cat.name);
+                            setIsCategoryFilterOpen(false);
+                            categoryFilterButtonRef.current?.focus();
+                          }}
+                          className={`inline-flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors ${
+                            isSelected
+                              ? 'border-blue-200 bg-blue-50 text-blue-700'
+                              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900'
+                          }`}
+                        >
+                          <IconComponent
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              isSelected ? 'text-blue-600' : 'text-slate-400'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{cat.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </section>
