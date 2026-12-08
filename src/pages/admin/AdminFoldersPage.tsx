@@ -4,6 +4,7 @@ import {
   FolderTree,
   Folder as FolderIcon,
   FolderPlus,
+  FolderInput,
   FileUp,
   FileText,
   ChevronRight,
@@ -44,6 +45,13 @@ export const AdminFoldersPage: React.FC = () => {
   const [folderToDelete, setFolderToDelete] = useState<Folder | null>(null);
   const [previewResource, setPreviewResource] = useState<Resource | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [importSourceSubjectId, setImportSourceSubjectId] = useState('');
+  const [sourceFolderCount, setSourceFolderCount] = useState<number | null>(null);
+  const [sourceFolderError, setSourceFolderError] = useState('');
+  const [isCheckingSourceFolders, setIsCheckingSourceFolders] = useState(false);
+  const [isConfirmingImport, setIsConfirmingImport] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
 
   const [folderFormData, setFolderFormData] = useState({
     name: '',
@@ -97,6 +105,39 @@ export const AdminFoldersPage: React.FC = () => {
     loadFolderContents();
   }, [selectedSubjectId, currentFolderId]);
 
+  useEffect(() => {
+    if (!isImportModalOpen || !importSourceSubjectId) {
+      setSourceFolderCount(null);
+      setSourceFolderError('');
+      setIsCheckingSourceFolders(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSourceFolderCount(null);
+    setSourceFolderError('');
+    setIsCheckingSourceFolders(true);
+    contentService.getAllFolders(importSourceSubjectId)
+      .then((sourceFolders) => {
+        if (!cancelled) {
+          setSourceFolderCount(sourceFolders.filter((folder) => !folder.parentFolderId).length);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          console.error(err);
+          setSourceFolderError(err instanceof Error ? err.message : 'Unable to load source folders.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsCheckingSourceFolders(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isImportModalOpen, importSourceSubjectId]);
+
   const currentSubject = subjects.find((s) => s.id === selectedSubjectId);
 
   const handleOpenCreateFolder = () => {
@@ -106,6 +147,60 @@ export const AdminFoldersPage: React.FC = () => {
       description: '',
     });
     setIsFolderFormOpen(true);
+  };
+
+  const handleOpenImportFolders = () => {
+    setImportSourceSubjectId('');
+    setIsConfirmingImport(false);
+    setIsImportModalOpen(true);
+  };
+
+  const handleImportFolders = async () => {
+    if (!importSourceSubjectId || !selectedSubjectId || importSourceSubjectId === selectedSubjectId) {
+      toast.error('Choose a source subject different from the destination.');
+      return;
+    }
+    if (sourceFolderCount === null || sourceFolderCount === 0) return;
+
+    setIsImporting(true);
+    let result: Awaited<ReturnType<typeof contentService.importFolders>>;
+    try {
+      const sourceFolders = await contentService.getAllFolders(importSourceSubjectId);
+      const rootFolderIds = sourceFolders
+        .filter((folder) => !folder.parentFolderId)
+        .map((folder) => folder.id);
+      if (rootFolderIds.length === 0) {
+        setSourceFolderCount(0);
+        setIsConfirmingImport(false);
+        setIsImporting(false);
+        return;
+      }
+      result = await contentService.importFolders(importSourceSubjectId, selectedSubjectId, rootFolderIds);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to import folder structure.');
+      setIsImporting(false);
+      return;
+    }
+
+    const reusedMessage = result.skipped.length
+      ? ` ${result.skipped.length} existing folder${result.skipped.length === 1 ? ' was' : 's were'} reused.`
+      : '';
+    toast.success(`Folder structure imported successfully! ${result.imported.length} folders created.${reusedMessage}`);
+    setIsImportModalOpen(false);
+    setIsConfirmingImport(false);
+    setCurrentFolderId(null);
+    setResources([]);
+    setBreadcrumbs([]);
+    setIsLoading(true);
+    try {
+      setFolders(await contentService.getFolders(selectedSubjectId, null));
+    } catch (err: unknown) {
+      console.error(err);
+      toast.error('Folders were imported, but the directory tree could not be refreshed.');
+    } finally {
+      setIsLoading(false);
+      setIsImporting(false);
+    }
   };
 
   const handleOpenEditFolder = (fld: Folder, e: React.MouseEvent) => {
@@ -191,6 +286,7 @@ export const AdminFoldersPage: React.FC = () => {
             </span>
             <select
               value={selectedSubjectId}
+              disabled={isImportModalOpen || isImporting}
               onChange={(e) => {
                 setSelectedSubjectId(e.target.value);
                 setCurrentFolderId(null);
@@ -204,6 +300,16 @@ export const AdminFoldersPage: React.FC = () => {
               ))}
             </select>
           </div>
+
+          <button
+            type="button"
+            onClick={handleOpenImportFolders}
+            disabled={!selectedSubjectId || subjects.length < 2}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <FolderInput className="w-4 h-4" />
+            <span>Import from</span>
+          </button>
 
           <button
             type="button"
@@ -419,6 +525,132 @@ export const AdminFoldersPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {isImportModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="import-folders-title"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-in zoom-in-95 duration-150"
+          >
+            <div className="flex items-center justify-between p-5 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <FolderInput className="w-4 h-4" />
+                </div>
+                <h3 id="import-folders-title" className="font-serif font-bold text-slate-900 text-lg">
+                  Import Folder Structure
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsImportModalOpen(false);
+                  setIsConfirmingImport(false);
+                }}
+                disabled={isImporting}
+                aria-label="Close import dialog"
+                className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5">
+              <p className="text-sm text-slate-600 leading-relaxed">
+                Copy the folder structure from another subject into the currently selected subject. Only folders and their hierarchy will be imported. Resources and files will not be copied.
+              </p>
+
+              <div className="space-y-4">
+                <div>
+                  <label htmlFor="import-source-subject" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Source Subject
+                  </label>
+                  <select
+                    id="import-source-subject"
+                    value={importSourceSubjectId}
+                    onChange={(event) => {
+                      setImportSourceSubjectId(event.target.value);
+                      setIsConfirmingImport(false);
+                    }}
+                    disabled={isImporting || isConfirmingImport}
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 disabled:opacity-60"
+                  >
+                    <option value="">Select a source subject</option>
+                    {subjects.filter((subject) => subject.id !== selectedSubjectId).map((subject) => (
+                      <option key={subject.id} value={subject.id}>
+                        {subject.name}{subject.code ? ` (${subject.code})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <span className="block text-xs font-semibold text-slate-700 mb-1.5">Destination Subject</span>
+                  <div className="px-3 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-sm font-medium text-slate-700">
+                    {currentSubject?.name || 'No subject selected'}
+                    {currentSubject?.code ? ` (${currentSubject.code})` : ''}
+                  </div>
+                </div>
+              </div>
+
+              {isCheckingSourceFolders && (
+                <p className="text-xs text-slate-500">Checking source folder structure...</p>
+              )}
+              {sourceFolderError && (
+                <p role="alert" className="text-xs text-rose-600">{sourceFolderError}</p>
+              )}
+              {importSourceSubjectId && !isCheckingSourceFolders && !sourceFolderError && sourceFolderCount === 0 && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                  This subject has no folders to import.
+                </div>
+              )}
+              {isConfirmingImport && sourceFolderCount !== null && sourceFolderCount > 0 && (
+                <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  Confirm copying folders from <strong>{subjects.find((subject) => subject.id === importSourceSubjectId)?.name}</strong> into <strong>{currentSubject?.name}</strong>. Existing matching folders will be reused; no resources or files will be changed.
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-slate-100 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isConfirmingImport) {
+                      setIsConfirmingImport(false);
+                    } else {
+                      setIsImportModalOpen(false);
+                    }
+                  }}
+                  disabled={isImporting}
+                  className="px-4 py-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 bg-white border border-slate-200 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {isConfirmingImport ? 'Back' : 'Cancel'}
+                </button>
+                {!isConfirmingImport ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsConfirmingImport(true)}
+                    disabled={!importSourceSubjectId || isCheckingSourceFolders || sourceFolderCount === null || sourceFolderCount === 0 || !!sourceFolderError || isImporting}
+                    className="px-4 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg transition-colors shadow-2xs cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    Import Folders
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleImportFolders}
+                    disabled={isImporting || isCheckingSourceFolders || sourceFolderCount === null || sourceFolderCount === 0}
+                    className="px-4 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg transition-colors shadow-2xs cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    {isImporting ? 'Importing...' : 'Confirm Import'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Create / Edit Folder Modal */}
       {isFolderFormOpen && (

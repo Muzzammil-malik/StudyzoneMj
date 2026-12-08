@@ -104,6 +104,10 @@ class ContentService {
   async getFolderHierarchy(id: string) { const all = await this.getAllFolders(); const result: Folder[] = []; let current: string | null | undefined = id; while (current) { const folder = all.find((f) => f.id === current); if (!folder) break; result.unshift(folder); current = folder.parentFolderId; } return result; }
   async createFolder(data: Omit<Folder, 'id' | 'createdAt'>) { const { data: row, error } = await supabase.from('folders').insert({ subject_id: data.subjectId, parent_folder_id: data.parentFolderId || null, name: data.name, description: data.description, display_order: data.displayOrder }).select().single(); if (error) fail(error); return this.mapFolder(row); }
   async importFolders(sourceSubjectId: string, targetSubjectId: string, sourceFolderIds: string[], targetParentFolderId: string | null = null) {
+    if (!sourceSubjectId || !targetSubjectId || sourceSubjectId === targetSubjectId) {
+      throw new Error('Choose a different source and destination subject.');
+    }
+
     const [sourceFolders, targetFolders] = await Promise.all([
       this.getAllFolders(sourceSubjectId),
       this.getAllFolders(targetSubjectId),
@@ -116,12 +120,12 @@ class ContentService {
     const createdIds: string[] = [];
     const imported: Folder[] = [];
     const skipped: Folder[] = [];
-    const targetNamesByParent = new Map<string, Set<string>>();
+    const targetFoldersByParentAndName = new Map<string, Map<string, Folder>>();
     targetFolders.forEach((folder) => {
       const key = folder.parentFolderId || 'root';
-      const names = targetNamesByParent.get(key) || new Set<string>();
-      names.add(folder.name.trim().toLowerCase());
-      targetNamesByParent.set(key, names);
+      const foldersByName = targetFoldersByParentAndName.get(key) || new Map<string, Folder>();
+      foldersByName.set(folder.name, folder);
+      targetFoldersByParentAndName.set(key, foldersByName);
     });
     const nextDisplayOrder = new Map<string, number>();
     targetFolders.forEach((folder) => {
@@ -131,11 +135,8 @@ class ContentService {
 
     const copyTree = async (sourceFolder: Folder, parentFolderId: string | null) => {
       const parentKey = parentFolderId || 'root';
-      const names = targetNamesByParent.get(parentKey) || new Set<string>();
-      const normalizedName = sourceFolder.name.trim().toLowerCase();
-      const existingFolder = targetFolders.find((folder) =>
-        (folder.parentFolderId || null) === parentFolderId && folder.name.trim().toLowerCase() === normalizedName
-      );
+      const foldersByName = targetFoldersByParentAndName.get(parentKey);
+      const existingFolder = foldersByName?.get(sourceFolder.name);
       if (existingFolder) {
         skipped.push(sourceFolder);
         const children = sourceByParent.get(sourceFolder.id) || [];
@@ -154,8 +155,9 @@ class ContentService {
       });
       createdIds.push(created.id);
       imported.push(created);
-      names.add(normalizedName);
-      targetNamesByParent.set(parentKey, names);
+      const updatedFoldersByName = targetFoldersByParentAndName.get(parentKey) || new Map<string, Folder>();
+      updatedFoldersByName.set(created.name, created);
+      targetFoldersByParentAndName.set(parentKey, updatedFoldersByName);
 
       const children = sourceByParent.get(sourceFolder.id) || [];
       for (const child of children) await copyTree(child, created.id);
@@ -168,8 +170,17 @@ class ContentService {
       for (const sourceFolder of selectedFolders) await copyTree(sourceFolder, targetParentFolderId);
       return { imported, skipped };
     } catch (error) {
+      const rollbackErrors: unknown[] = [];
       for (const id of [...createdIds].reverse()) {
-        try { await this.deleteFolder(id); } catch { /* Preserve the original import error. */ }
+        try {
+          await this.deleteFolder(id);
+        } catch (rollbackError) {
+          rollbackErrors.push(rollbackError);
+        }
+      }
+      if (rollbackErrors.length > 0) {
+        const cause = error instanceof Error ? error.message : 'Unknown import error.';
+        throw new Error(`Folder import failed and ${rollbackErrors.length} created folder(s) could not be rolled back. ${cause}`);
       }
       throw error;
     }
